@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Ice Tag</title>
+  <style>
+    *{box-sizing:border-box} body{margin:0;font-family:system-ui;background:#0b1220;color:#e8eefc}
+    #app{max-width:980px;margin:0 auto;padding:16px}
+    .hidden{display:none}
+    .card{background:#121b30;border:1px solid #223055;border-radius:14px;padding:14px;margin-top:12px}
+    input{width:100%;padding:10px;border-radius:10px;border:1px solid #2b3c69;background:#0f1730;color:#e8eefc}
+    button{padding:10px 12px;border-radius:10px;border:1px solid #2b3c69;background:#1a2a55;color:#e8eefc;cursor:pointer}
+    button.ghost{background:transparent}
+    .row{display:flex;align-items:center;gap:10px} .between{justify-content:space-between}
+    .hint{color:#b9c6ea;font-size:13px} .msg{color:#ffcf6d;min-height:18px;margin:8px 0 0}
+    .rooms{height:420px;overflow:auto;margin-top:12px;border-radius:14px;border:1px solid #223055}
+    .room{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px;border-bottom:1px solid #223055}
+    .badge{font-size:12px;padding:4px 8px;border-radius:999px;border:1px solid #2b3c69;color:#b9c6ea}
+    .open{background:rgba(80,160,255,.12)} .playing{background:rgba(255,120,120,.12)}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+    @media (max-width:800px){.grid{grid-template-columns:1fr}}
+    .chat{height:220px;overflow:auto;background:#0f1730;border:1px solid #223055;border-radius:12px;padding:10px;margin-bottom:10px}
+    canvas{background:#0f1730;border:1px solid #223055;border-radius:14px;margin-top:12px;width:100%;height:auto}
+
+    .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+    .modalCard{width:min(520px,100%);background:#121b30;border:1px solid #223055;border-radius:14px;padding:14px}
+    .modal.hidden{display:none !important;}
+  </style>
+</head>
+<body>
+<div id="app">
+  <!-- 1) 메인 -->
+  <section id="vMain">
+    <h1>Ice Tag</h1>
+    <div class="card">
+      <label>닉네임</label>
+      <input id="nick" maxlength="16" placeholder="닉네임 입력" />
+
+      <label style="display:block;margin-top:10px;">캐릭터 이미지 경로</label>
+      <input id="avatar" placeholder="/img/ch1.png" value="/img/ch1.png" />
+
+      <button id="nickBtn" style="margin-top:10px;">입장</button>
+      <p id="nickMsg" class="msg"></p>
+      <p class="hint">예: /img/ch1.png (public/img/ch1.png 파일이 있어야 표시됩니다)</p>
+    </div>
+  </section>
+
+  <!-- 2) 로비 -->
+  <section id="vLobby" class="hidden">
+    <header class="row between">
+      <h2>방 선택</h2>
+      <button id="changeNick" class="ghost">닉네임 변경</button>
+    </header>
+    <div class="row">
+      <button id="openCreate">게임방 생성</button>
+      <span class="hint">스크롤하면 방 목록이 더 나옵니다</span>
+    </div>
+    <div id="rooms" class="rooms"></div>
+    <p class="hint">모집중 방만 입장 가능 / 🔒는 비밀번호 있음</p>
+  </section>
+
+  <!-- 방 생성 모달 -->
+  <div id="modal" class="modal hidden">
+    <div class="modalCard">
+      <h3>게임방 생성</h3>
+      <label>방 이름</label>
+      <input id="roomName" maxlength="30" placeholder="예: 2학년 1반" />
+      <label>암호(선택)</label>
+      <input id="roomPass" maxlength="20" placeholder="없으면 비워두기" />
+      <div class="row">
+        <button id="createRoom">생성</button>
+        <button id="closeModal" class="ghost">취소</button>
+      </div>
+      <p id="createMsg" class="msg"></p>
+    </div>
+  </div>
+
+  <!-- 3) 대기방 -->
+  <section id="vRoom" class="hidden">
+    <header class="row between">
+      <div>
+        <h2 id="roomTitle">대기방</h2>
+        <div id="roomMeta" class="hint"></div>
+      </div>
+      <div class="row">
+        <button id="startBtn">게임 시작</button>
+        <button id="leaveBtn" class="ghost">나가기</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <h3>참가자</h3>
+        <ul id="players"></ul>
+        <p id="startHint" class="hint"></p>
+      </div>
+
+      <div class="card">
+        <h3>채팅</h3>
+        <div id="chatLog" class="chat"></div>
+        <div class="row">
+          <input id="chatInput" placeholder="메시지..." />
+          <button id="chatSend">전송</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4) 게임 -->
+  <section id="vGame" class="hidden">
+    <header class="row between">
+      <div class="hint">
+        <div>이동: 방향키 / 얼음: 스페이스</div>
+        <div id="gameStatus"></div>
+      </div>
+      <button id="leaveGame" class="ghost">나가기</button>
+    </header>
+    <canvas id="cv" width="800" height="500"></canvas>
+  </section>
+
+  <!-- 5) 결과 -->
+  <section id="vResult" class="hidden">
+    <header class="row between">
+      <h2>게임 결과</h2>
+      <button id="backLobby">로비로</button>
+    </header>
+    <div class="card">
+      <div id="resultMeta" class="hint"></div>
+      <ol id="resultList"></ol>
+    </div>
+  </section>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+  const V = {
+    main: document.querySelector("#vMain"),
+    lobby: document.querySelector("#vLobby"),
+    room: document.querySelector("#vRoom"),
+    game: document.querySelector("#vGame"),
+    result: document.querySelector("#vResult"),
+  };
+  const show = (name) => Object.entries(V).forEach(([k, el]) => el.classList.toggle("hidden", k !== name));
+
+  const $ = (s) => document.querySelector(s);
+  const nick = $("#nick"), avatar = $("#avatar"), nickBtn = $("#nickBtn"), nickMsg = $("#nickMsg");
+  const changeNick = $("#changeNick");
+  const roomsEl = $("#rooms");
+
+  const modal = $("#modal"), openCreate = $("#openCreate"), closeModal = $("#closeModal");
+  const roomName = $("#roomName"), roomPass = $("#roomPass"), createRoom = $("#createRoom"), createMsg = $("#createMsg");
+
+  const roomTitle = $("#roomTitle"), roomMeta = $("#roomMeta"), playersEl = $("#players");
+  const startBtn = $("#startBtn"), leaveBtn = $("#leaveBtn"), startHint = $("#startHint");
+  const chatLog = $("#chatLog"), chatInput = $("#chatInput"), chatSend = $("#chatSend");
+
+  const cv = $("#cv"), ctx = cv.getContext("2d");
+  const gameStatus = $("#gameStatus"), leaveGame = $("#leaveGame");
+
+  const resultMeta = $("#resultMeta"), resultList = $("#resultList"), backLobby = $("#backLobby");
+
+  const socket = io();
+  let lastRoom = null;
+  let ticking = false;
+  const key = { ArrowUp:false, ArrowDown:false, ArrowLeft:false, ArrowRight:false };
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+
+  // ✅ 이미지 캐시(avatarUrl -> HTMLImageElement)
+  const imgCache = new Map();
+  function getImage(url) {
+    const u = String(url || "").trim();
+    if (!u) return null;
+    if (imgCache.has(u)) return imgCache.get(u);
+    const img = new Image();
+    img.src = u;
+    imgCache.set(u, img);
+    return img;
+  }
+
+  // 1) 닉네임+아바타 입장
+  nickBtn.onclick = () => {
+    nickMsg.textContent = "";
+    socket.emit("auth:setNickname", { nickname: nick.value, avatar: avatar.value }, (res) => {
+      if (!res?.ok) {
+        nickMsg.textContent = (res.reason === "DUPLICATE_NICK")
+          ? "이미 접속 중인 닉네임입니다. 다른 닉네임을 입력하세요."
+          : "닉네임을 확인해주세요.";
+        return;
+      }
+      show("lobby");
+    });
+  };
+  changeNick.onclick = () => { nick.value = ""; nickMsg.textContent = "닉네임을 다시 입력하세요."; show("main"); };
+
+  // 2) 방 리스트 수신
+  socket.on("rooms:update", (rooms) => {
+    roomsEl.innerHTML = "";
+    const sorted = [...rooms].sort((a,b)=>b.createdAt-a.createdAt);
+
+    for (const r of sorted) {
+      const row = document.createElement("div");
+      row.className = "room";
+
+      const left = document.createElement("div");
+      left.innerHTML = `<div><strong>${esc(r.name)}</strong> ${r.hasPassword?"🔒":""}</div>
+                        <div class="hint">인원 ${r.playerCount}명 · ID ${r.id}</div>`;
+
+      const badge = document.createElement("span");
+      badge.className = "badge " + (r.status==="open" ? "open" : "playing");
+      badge.textContent = (r.status==="open" ? "모집중" : "게임중");
+
+      const btn = document.createElement("button");
+      btn.textContent = "입장";
+      btn.disabled = r.status !== "open";
+      btn.onclick = () => {
+        const pw = r.hasPassword ? (prompt("비밀번호를 입력하세요") ?? "") : "";
+        socket.emit("rooms:join", { roomId: r.id, password: pw }, (res) => {
+          if (!res?.ok) {
+            alert(res.reason === "BAD_PASSWORD" ? "비밀번호가 틀렸습니다."
+              : res.reason === "ROOM_PLAYING" ? "게임중인 방입니다." : "입장 실패");
+            return;
+          }
+          show("room");
+        });
+      };
+
+      row.append(left, badge, btn);
+      roomsEl.appendChild(row);
+    }
+  });
+
+  // 방 생성(모달)
+  openCreate.onclick = () => { createMsg.textContent=""; modal.classList.remove("hidden"); };
+  closeModal.onclick = () => modal.classList.add("hidden");
+  createRoom.onclick = () => {
+    createMsg.textContent = "";
+    socket.emit("rooms:create", { name: roomName.value, password: roomPass.value }, (res) => {
+      if (!res?.ok) return (createMsg.textContent = "방 생성 실패");
+      modal.classList.add("hidden");
+      roomName.value=""; roomPass.value="";
+      socket.emit("rooms:join", { roomId: res.roomId, password: "" }, () => show("room"));
+    });
+  };
+
+  // 3) 대기방: 상태 수신
+  socket.on("room:state", (state) => {
+    lastRoom = state;
+
+    roomTitle.textContent = `${state.name} (${state.status==="open"?"대기중":"게임중"})`;
+    const host = state.players.find(p=>p.socketId===state.hostSocketId)?.nickname ?? "?";
+    roomMeta.textContent = `방장: ${host} · 인원: ${state.players.length}`;
+
+    playersEl.innerHTML = "";
+    for (const p of state.players) {
+      const li = document.createElement("li");
+      li.textContent = `${p.nickname}${p.socketId===state.hostSocketId?" 👑":""}${p.role==="tagger"?" 🏷️":""}${p.frozen?" 🧊":""} (${p.avatar || ""})`;
+      playersEl.appendChild(li);
+    }
+
+    const isHost = state.hostSocketId === socket.id;
+    startBtn.disabled = !isHost || state.players.length < 2 || state.status !== "open";
+    startHint.textContent = isHost ? (state.players.length<2 ? "최소 2명 필요" : "시작 버튼으로 게임 시작") : "방장만 시작할 수 있습니다.";
+
+    if (chatLog.childElementCount === 0 && state.chat?.length) {
+      for (const c of state.chat) appendChat(c.nick, c.msg);
+    }
+
+    if (state.status === "playing") show("game");
+  });
+
+  // 대기방: 나가기/시작/채팅
+  leaveBtn.onclick = () => socket.emit("rooms:leave", ()=>{ lastRoom=null; chatLog.innerHTML=""; show("lobby"); });
+  startBtn.onclick = () => socket.emit("game:start", (res) => {
+    if (!res?.ok) alert(res.reason==="NOT_HOST"?"방장만 시작 가능":res.reason==="NEED_2"?"최소 2명 필요":"시작 실패");
+  });
+
+  function appendChat(n, m){
+    const line = document.createElement("div");
+    line.className = "line";
+    line.innerHTML = `<strong>${esc(n)}</strong>: ${esc(m)}`;
+    chatLog.appendChild(line);
+    chatLog.scrollTop = chatLog.scrollHeight;
+  }
+  chatSend.onclick = () => {
+    const m = chatInput.value.trim();
+    if (!m) return;
+    socket.emit("room:chat", m);
+    chatInput.value = "";
+  };
+  chatInput.onkeydown = (e) => { if (e.key==="Enter") chatSend.onclick(); };
+  socket.on("room:chat", ({nick, msg}) => appendChat(nick, msg));
+
+  // 4) 게임 입력
+  window.addEventListener("keydown", (e) => {
+    if (V.game.classList.contains("hidden")) return;
+    if (e.key in key) key[e.key] = true;
+
+    if (e.key === " ") {
+      e.preventDefault();
+      socket.emit("game:toggleFreeze");
+    }
+  });
+  window.addEventListener("keyup", (e) => { if (e.key in key) key[e.key] = false; });
+
+  socket.on("game:started", ({ taggerId }) => {
+    show("game");
+    gameStatus.textContent = (taggerId === socket.id) ? "당신은 술래입니다!" : "술래에게 잡히지 마세요!";
+    startLoop();
+  });
+
+  socket.on("game:tag", ({ newTaggerId, by }) => {
+    if (newTaggerId === socket.id) gameStatus.textContent = "당신이 술래가 되었습니다! (전염)";
+    else if (by === socket.id) gameStatus.textContent = "누군가를 잡았습니다!";
+  });
+
+  socket.on("game:freezeCooldown", ({ remainMs }) => {
+    const sec = Math.ceil(remainMs / 1000);
+    gameStatus.textContent = `얼음 쿨타임: ${sec}s`;
+  });
+
+  leaveGame.onclick = () => socket.emit("rooms:leave", ()=>{ stopLoop(); lastRoom=null; chatLog.innerHTML=""; show("lobby"); });
+
+  // ✅ 루프: 입력 전송 + 렌더
+  function startLoop(){
+    if (ticking) return;
+    ticking = true;
+    const loop = () => {
+      if (!ticking) return;
+
+      const dx = (key.ArrowRight?1:0) + (key.ArrowLeft?-1:0);
+      const dy = (key.ArrowDown?1:0) + (key.ArrowUp?-1:0);
+      if (dx || dy) socket.emit("game:move", { dx, dy });
+
+      render();
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+  function stopLoop(){ ticking = false; }
+
+  // ✅ 이미지로 캐릭터 그리기 (로드 실패/미완료면 원으로 대체)
+  function drawPlayer(p){
+    const size = 36; // 이미지 크기
+    const img = getImage(p.avatar);
+
+    // label
+    ctx.font = "12px system-ui";
+    ctx.fillText(
+      `${p.nickname}${p.role==="tagger"?"🏷️":""}${p.frozen?"🧊":""}${p.socketId===socket.id?"(나)":""}`,
+      p.x - 30, p.y - 22
+    );
+
+    if (img && img.complete && img.naturalWidth > 0) {
+      ctx.drawImage(img, p.x - size/2, p.y - size/2, size, size);
+      return;
+    }
+
+    // fallback: 원
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 14, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  function render(){
+    if (!lastRoom || lastRoom.status !== "playing") return;
+    ctx.clearRect(0,0,cv.width,cv.height);
+
+    // 배경 격자
+    for (let x=0;x<=800;x+=40){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,500); ctx.stroke(); }
+    for (let y=0;y<=500;y+=40){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(800,y); ctx.stroke(); }
+
+    for (const p of lastRoom.players) drawPlayer(p);
+  }
+
+  // 5) 결과
+  socket.on("game:ended", ({ durationSec, results }) => {
+    stopLoop();
+    show("result");
+    resultMeta.textContent = `게임 시간: ${durationSec}s`;
+    resultList.innerHTML = "";
+    for (const r of results){
+      const li = document.createElement("li");
+      li.textContent = `${r.rank}등 - ${r.nickname} : ${r.score}점`;
+      resultList.appendChild(li);
+    }
+  });
+
+  backLobby.onclick = () => socket.emit("rooms:leave", ()=>{ lastRoom=null; chatLog.innerHTML=""; show("lobby"); });
+
+  show("main");
+</script>
+</body>
+</html>
